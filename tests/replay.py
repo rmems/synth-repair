@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+PROGRAM_ID = "synth-repair-priority-sort-v1"
+
 INDEPENDENT = (
     ("empty", [], []),
     (
@@ -25,6 +27,13 @@ def verdicts(path, variant):
     sort_by_priority = runpy.run_path(str(path))["sort_by_priority"]
     test = doctest.DocTestFinder().find(sort_by_priority, globs={"sort_by_priority": sort_by_priority})[0]
     public = doctest.DocTestRunner().run(test, out=lambda _: None)
+    expected_failures = int(variant == "broken")
+    if (public.attempted, public.failed) != (2, expected_failures):
+        raise SystemExit(
+            f"{path}: expected 2 public doctests and {expected_failures} failures, "
+            f"got {public.attempted} attempts and {public.failed} failures"
+        )
+
     outcomes = {
         name: sort_by_priority(iter(items)) == expected
         for name, items, expected in INDEPENDENT
@@ -33,7 +42,7 @@ def verdicts(path, variant):
         expected_pass = name != "higher-priority ties" or variant == "repaired"
         if passed != expected_pass:
             raise SystemExit(f"{path}: {name} expected pass={expected_pass}, got {passed}")
-    return [public.attempted == 2 and public.failed == 0, all(outcomes.values())]
+    return [public.failed == 0, all(outcomes.values())]
 
 
 def replay(binary, root):
@@ -46,7 +55,11 @@ def replay(binary, root):
         }:
             raise SystemExit(f"Seed {seed}: generated files differ across replays")
         manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
-        if manifest["split"] != "pilot_replay" or manifest["seed"] != int(seed):
+        if (
+            manifest.get("program_id") != PROGRAM_ID
+            or manifest.get("split") != "pilot_replay"
+            or manifest.get("seed") != int(seed)
+        ):
             raise SystemExit(f"Seed {seed}: unexpected manifest identity: {manifest}")
         actual = {name: verdicts(first / f"{name}.py", name) for name in EXPECTED}
         if actual != EXPECTED or actual != manifest["expected"]:

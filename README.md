@@ -1,7 +1,62 @@
 # synth-repair
 
-Ordinary software debugging and verified patches belong here, with reproducible problems and checks that demonstrate each repair.
+Offline producer for reproducible software repair fixtures. The first pilot is
+tracked in [Factory #499](https://github.com/rmems/synthetic-factory/issues/499).
 
-Synthetic Factory (synthetic-factory) is the source for selective extraction into this repository. Its long-term architecture remains open. No content has been extracted during this initialization.
+## Stable priority sort pilot
 
-This repository currently contains only this README. No datasets or training eligibility are established yet.
+Rust generates three Python variants from one original fixture and writes a
+replay manifest. The seed chooses between two equivalent mutations that add a
+name tie-breaker. The partial repair preserves ties only at the lowest numerical
+priority. The full repair preserves input order within every tie.
+
+| Variant | Public doctests | Independent checks |
+| --- | --- | --- |
+| Broken | Fail | Fail |
+| Partial | Pass | Fail |
+| Repaired | Pass | Pass |
+
+The independent checks cover ties at a second priority, repeated names with
+distinct payloads, and empty inputs. They live in `tests/replay.py` outside the
+generated directory. All variants share one program ID and the `pilot_replay`
+split. The manifest contains expected outcomes for offline verification.
+There is no training export in this pilot.
+
+## Offline replay
+
+Run the following from the checkout. On Windows use
+`target/debug/synth-repair.exe` as the binary path.
+
+```sh
+cargo test --locked
+cargo build --locked
+python3 tests/replay.py target/debug/synth-repair
+cargo run --locked -- 42 pilot-output
+```
+
+The replay runs seeds 42 and 43 twice each, checks byte equality across every
+generated file, and verifies both sets of outcomes. The output directory for
+`cargo run` must be new.
+
+To replay the gate, use Python 3.15 on Linux or WSL and a clean, separate
+Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:
+
+```sh
+python3.15 tests/factory_gate.py /path/to/pinned/factory pilot-output
+```
+
+The adapter uses Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`
+and the actual `config/eval-exclusion/eval-denylist.json` from that checkout.
+The pinned gate replay for seed 42 returned `kept/mutant_failed_doctests` with
+one failure across two public examples. The gate verdict concerns the mutation
+proposal. The independent Python replay supplies repair evidence.
+
+## Source and rights
+
+`fixtures/priority_sort.py` is original to this pilot. The Factory revision
+above supplies only the replay code and exclusion input. No historical code
+or catalog files were copied into this checkout. A permissive license for this
+producer repository has not been established. The pilot supplies no second
+licensed source for v2 and no basis for training or redistribution approval.
+Factory v2 catalog assembly, catalog-wide overlap and provenance checks, and
+release-card evidence remain tracked in #499.

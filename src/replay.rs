@@ -107,6 +107,18 @@ fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
 
     // Share object data only. The source repository's config, refs, index,
     // worktree and local export attributes never participate in the archive.
+    let objects = factory_object_directory(checkout)?;
+    let snapshot_repo = private_snapshot_repository()?;
+    git_checkout_output(snapshot_repo.path(), &["init", "--bare", "--template="])?;
+    let alternates = snapshot_repo.path().join("objects/info/alternates");
+    std::fs::write(alternates, objects)?;
+    git_checkout_output(
+        snapshot_repo.path(),
+        &["archive", "--format=zip", FACTORY_REVISION],
+    )
+}
+
+fn factory_object_directory(checkout: &Path) -> io::Result<Vec<u8>> {
     let objects = git_checkout_output(
         checkout,
         &[
@@ -122,12 +134,29 @@ fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
             "Unsupported Factory object directory path",
         ));
     }
-    let snapshot_repo = tempfile::tempdir()?;
-    git_checkout_output(snapshot_repo.path(), &["init", "--bare", "--template="])?;
-    let alternates = snapshot_repo.path().join("objects/info/alternates");
-    std::fs::write(alternates, objects)?;
-    git_checkout_output(
-        snapshot_repo.path(),
-        &["archive", "--format=zip", FACTORY_REVISION],
-    )
+    Ok(objects)
+}
+
+fn private_snapshot_repository() -> io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("synth-factory-git-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.tempdir()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::private_snapshot_repository;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn snapshot_repository_is_owner_only() {
+        let directory = private_snapshot_repository().unwrap();
+        let mode = directory.path().metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0);
+    }
 }

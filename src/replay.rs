@@ -27,8 +27,7 @@ pub(super) fn offline(root: &Path) -> io::Result<()> {
 
 pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
     let checkout = checkout.canonicalize()?;
-    verify_factory_checkout(&checkout)?;
-    let snapshot = git_checkout_output(&checkout, &["archive", "--format=zip", FACTORY_REVISION])?;
+    let snapshot = factory_snapshot(&checkout)?;
     assemble(42, output)?;
     verify(
         &mut Command::new("python3.15"),
@@ -78,8 +77,14 @@ fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
             git.env_remove(key);
         }
     }
+    let null_device = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let output = git
-        .args(["--no-replace-objects", "-C"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", null_device)
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .args(["--no-replace-objects", "-c"])
+        .arg(format!("core.attributesFile={null_device}"))
+        .arg("-C")
         .arg(checkout)
         .args(args)
         .output()?;
@@ -92,22 +97,37 @@ fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn verify_factory_checkout(checkout: &Path) -> io::Result<()> {
+fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
     let revision = git_checkout_output(checkout, &["rev-parse", "HEAD"])?;
     if String::from_utf8_lossy(&revision).trim() != FACTORY_REVISION {
         return Err(io::Error::other(format!(
             "Factory must be checked out at {FACTORY_REVISION}"
         )));
     }
-    let status = git_checkout_output(
+
+    // Share object data only. The source repository's config, refs, index,
+    // worktree and local export attributes never participate in the archive.
+    let objects = git_checkout_output(
         checkout,
-        &["status", "--porcelain", "--untracked-files=all"],
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "objects",
+        ],
     )?;
-    if !status.is_empty() {
-        return Err(io::Error::other(format!(
-            "Factory checkout must be clean:\n{}",
-            String::from_utf8_lossy(&status)
-        )));
+    let path = objects.strip_suffix(b"\n").unwrap_or(&objects);
+    if path.is_empty() || path.contains(&b'\n') {
+        return Err(io::Error::other(
+            "Unsupported Factory object directory path",
+        ));
     }
-    Ok(())
+    let snapshot_repo = tempfile::tempdir()?;
+    git_checkout_output(snapshot_repo.path(), &["init", "--bare", "--template="])?;
+    let alternates = snapshot_repo.path().join("objects/info/alternates");
+    std::fs::write(alternates, objects)?;
+    git_checkout_output(
+        snapshot_repo.path(),
+        &["archive", "--format=zip", FACTORY_REVISION],
+    )
 }

@@ -37,15 +37,16 @@ generated file, and verifies both sets of outcomes. Use new output directories.
 The Rust command generates the cases itself and runs the bundled verifier with
 the system Python launcher (`py -3` on Windows, `python3` elsewhere).
 
-To replay the gate, use Python 3.15 on Linux or WSL and a clean, separate
+To replay the gate, use Python 3.15 on Linux or WSL and a separate
 Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:
 
 ```sh
 cargo run --locked -- factory-replay /path/to/pinned/factory gate-replay
 ```
 
-The adapter extracts the pinned commit into a private temporary directory
-and uses Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`
+The adapter archives the pinned commit in an isolated Git repository using
+only Factory's object database. It extracts that archive privately and uses
+Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`
 and the actual `config/eval-exclusion/eval-denylist.json` from that checkout.
 The pinned gate replay for seed 42 returned `kept/mutant_failed_doctests` with
 one failure across two public examples. The gate verdict concerns the mutation

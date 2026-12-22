@@ -1,7 +1,10 @@
 """Verify gate outcomes after the Rust replay command pins the Factory checkout."""
 
+import io
 import json
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 STABLE = "return sorted(items, key=lambda item: item[0])"
@@ -57,4 +60,7 @@ def check(factory, output):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+    with tempfile.TemporaryDirectory(prefix="synth-factory-snapshot-") as directory:
+        with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as snapshot:
+            snapshot.extractall(directory)
+        check(Path(directory), Path(sys.argv[1]).resolve())

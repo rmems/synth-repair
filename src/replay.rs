@@ -1,7 +1,7 @@
 use std::env;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::assemble;
 
@@ -22,31 +22,48 @@ pub(super) fn offline(root: &Path) -> io::Result<()> {
     } else {
         Command::new("python3")
     };
-    verify(&mut python, include_str!("../tests/replay.py"), &[root])
+    verify(&mut python, include_str!("../tests/replay.py"), root, None)
 }
 
 pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
     let checkout = checkout.canonicalize()?;
     verify_factory_checkout(&checkout)?;
+    let snapshot = git_checkout_output(&checkout, &["archive", "--format=zip", FACTORY_REVISION])?;
     assemble(42, output)?;
     verify(
         &mut Command::new("python3.15"),
         include_str!("../tests/factory_gate.py"),
-        &[&checkout, output],
+        output,
+        Some(&snapshot),
     )
 }
 
-fn verify(python: &mut Command, script: &str, paths: &[&Path]) -> io::Result<()> {
-    let status = python
+fn verify(
+    python: &mut Command,
+    script: &str,
+    output: &Path,
+    snapshot: Option<&[u8]>,
+) -> io::Result<()> {
+    let mut child = python
         .args(["-I", "-O", "-c", script])
-        .args(paths)
-        .status()?;
+        .arg(output)
+        .stdin(if snapshot.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .spawn()?;
+    let write_result = match snapshot {
+        Some(bytes) => child.stdin.take().expect("piped stdin").write_all(bytes),
+        None => Ok(()),
+    };
+    let status = child.wait()?;
     if !status.success() {
         return Err(io::Error::other(format!(
             "Replay verifier exited with {status}"
         )));
     }
-    Ok(())
+    write_result
 }
 
 fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {

@@ -78,7 +78,11 @@ fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
             git.env_remove(key);
         }
     }
-    let output = git.arg("-C").arg(checkout).args(args).output()?;
+    let output = git
+        .args(["--no-replace-objects", "-C"])
+        .arg(checkout)
+        .args(args)
+        .output()?;
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "Cannot inspect Factory checkout: {}",

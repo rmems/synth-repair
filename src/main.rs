@@ -9,6 +9,7 @@ const STABLE: &str = "return sorted(items, key=lambda item: item[0])";
 const PROGRAM_ID: &str = "synth-repair-priority-sort-v1";
 const SPLIT: &str = "pilot_replay";
 const PARTIAL: &str = concat!(
+    "items = list(items)\n    ",
     "first_priority = min((item[0] for item in items), default=None)\n",
     "    return sorted(items, key=lambda item: ",
     "(item[0], \"\" if item[0] == first_priority else item[1]))",

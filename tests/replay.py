@@ -9,24 +9,31 @@ import tempfile
 from pathlib import Path
 
 INDEPENDENT = (
-    ([], []),
+    ("empty", [], []),
     (
+        "higher-priority ties",
         [(2, "z", 10), (1, "a", 11), (2, "a", 12), (2, "z", 13)],
         [(1, "a", 11), (2, "z", 10), (2, "a", 12), (2, "z", 13)],
     ),
-    ([(1, "a", 1), (1, "a", 0)], [(1, "a", 1), (1, "a", 0)]),
+    ("repeated names", [(1, "a", 1), (1, "a", 0)], [(1, "a", 1), (1, "a", 0)]),
+    ("one-shot singleton", [(1, "a", 1)], [(1, "a", 1)]),
 )
 EXPECTED = {"broken": [False, False], "partial": [True, False], "repaired": [True, True]}
 
 
-def verdicts(path):
+def verdicts(path, variant):
     sort_by_priority = runpy.run_path(str(path))["sort_by_priority"]
     test = doctest.DocTestFinder().find(sort_by_priority, globs={"sort_by_priority": sort_by_priority})[0]
     public = doctest.DocTestRunner().run(test, out=lambda _: None)
-    return [
-        public.attempted == 2 and public.failed == 0,
-        all(sort_by_priority(list(items)) == expected for items, expected in INDEPENDENT),
-    ]
+    outcomes = {
+        name: sort_by_priority(iter(items)) == expected
+        for name, items, expected in INDEPENDENT
+    }
+    for name, passed in outcomes.items():
+        expected_pass = name != "higher-priority ties" or variant == "repaired"
+        if passed != expected_pass:
+            raise SystemExit(f"{path}: {name} expected pass={expected_pass}, got {passed}")
+    return [public.attempted == 2 and public.failed == 0, all(outcomes.values())]
 
 
 def replay(binary, root):
@@ -34,14 +41,16 @@ def replay(binary, root):
         first, second = root / f"{seed}-a", root / f"{seed}-b"
         for output in (first, second):
             subprocess.run([binary, seed, output], check=True)
-        assert {p.name: p.read_bytes() for p in first.iterdir()} == {
+        if {p.name: p.read_bytes() for p in first.iterdir()} != {
             p.name: p.read_bytes() for p in second.iterdir()
-        }
+        }:
+            raise SystemExit(f"Seed {seed}: generated files differ across replays")
         manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
-        assert manifest["split"] == "pilot_replay"
-        assert manifest["seed"] == int(seed)
-        actual = {name: verdicts(first / f"{name}.py") for name in EXPECTED}
-        assert actual == EXPECTED == manifest["expected"], actual
+        if manifest["split"] != "pilot_replay" or manifest["seed"] != int(seed):
+            raise SystemExit(f"Seed {seed}: unexpected manifest identity: {manifest}")
+        actual = {name: verdicts(first / f"{name}.py", name) for name in EXPECTED}
+        if actual != EXPECTED or actual != manifest["expected"]:
+            raise SystemExit(f"Seed {seed}: unexpected verdicts {actual}; manifest: {manifest}")
         print(f"seed {seed}: {actual}")
 
 

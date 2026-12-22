@@ -14,16 +14,34 @@ def check(factory, output):
     if revision.strip() != FACTORY_REVISION:
         raise SystemExit(f"Factory must be checked out at {FACTORY_REVISION}")
 
-    sys.path.insert(0, str(factory / "pipelines"))
-    from task_gate import dedup_index, denylist, gate, harness, proposal, vocabulary
+    status = subprocess.check_output(
+        ["git", "-C", factory, "status", "--porcelain", "--untracked-files=all"], text=True,
+    )
+    if status:
+        raise SystemExit(f"Factory checkout must be clean:\n{status}")
+
+    pipelines = factory / "pipelines"
+    previous_path = sys.path[:]
+    try:
+        sys.path.insert(0, str(pipelines))
+        from task_gate import dedup_index, denylist, gate, harness, proposal, vocabulary
+    finally:
+        sys.path[:] = previous_path
+    if Path(gate.__file__).resolve() != pipelines / "task_gate/gate.py":
+        raise SystemExit(f"Task gate was imported from another checkout: {gate.__file__}")
 
     deny_path = factory / "config/eval-exclusion/eval-denylist.json"
     rules = gate.Rules(denylist.load_denylist(deny_path), dedup_index.PriorIndex.empty())
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     original = (output / "repaired.py").read_text(encoding="utf-8")
     broken = (output / "broken.py").read_text(encoding="utf-8")
-    prefix, suffix = original.split(STABLE)
-    assert broken.startswith(prefix) and broken.endswith(suffix)
+    count = original.count(STABLE)
+    if count != 1:
+        raise SystemExit(f"Expected one stable sort statement, found {count}")
+    prefix, suffix = original.split(STABLE, 1)
+    if not (broken.startswith(prefix) and broken.endswith(suffix)
+            and len(broken) >= len(prefix) + len(suffix)):
+        raise SystemExit("Broken fixture must change only the stable sort statement")
     replacement = broken[len(prefix) : len(broken) - len(suffix)]
 
     program_id = manifest["program_id"]
@@ -33,10 +51,12 @@ def check(factory, output):
         original_text=STABLE,
     )
     decision = gate.Gate({program_id: program}, rules, harness.SubprocessHarness()).decide(item)
-    assert (decision.verdict, decision.detail) == (
+    if (decision.verdict, decision.detail) != (
         vocabulary.VERDICT_KEPT, vocabulary.DETAIL_MUTANT_FAILED_DOCTESTS,
-    ), decision
-    assert decision.doctests == {"attempted": 2, "failed": 1}, decision
+    ):
+        raise SystemExit(f"Unexpected gate verdict: {decision}")
+    if decision.doctests != {"attempted": 2, "failed": 1}:
+        raise SystemExit(f"Unexpected doctest counts: {decision}")
     print(f"{program_id}: {decision.verdict}/{decision.detail} {decision.doctests}")
 
 

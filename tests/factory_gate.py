@@ -1,24 +1,10 @@
-"""Replay the pilot through the pinned Factory task gate with its real denylist."""
+"""Verify gate outcomes after the Rust replay command pins the Factory checkout."""
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-FACTORY_REVISION = "db679c2785958aefe85ecf2042da043cf78a9253"
 STABLE = "return sorted(items, key=lambda item: item[0])"
-
-
-def verify_factory_checkout(factory):
-    revision = subprocess.check_output(["git", "-C", factory, "rev-parse", "HEAD"], text=True)
-    if revision.strip() != FACTORY_REVISION:
-        raise SystemExit(f"Factory must be checked out at {FACTORY_REVISION}")
-
-    status = subprocess.check_output(
-        ["git", "-C", factory, "status", "--porcelain", "--untracked-files=all"], text=True,
-    )
-    if status:
-        raise SystemExit(f"Factory checkout must be clean:\n{status}")
 
 
 def mutation_replacement(original, broken):
@@ -37,7 +23,6 @@ def mutation_replacement(original, broken):
 
 
 def check(factory, output):
-    verify_factory_checkout(factory)
     pipelines = factory / "pipelines"
     previous_path = sys.path[:]
     try:

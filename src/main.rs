@@ -2,7 +2,9 @@ use std::env;
 use std::error::Error;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+mod replay;
 
 const ORIGINAL: &str = include_str!("../fixtures/priority_sort.py");
 const STABLE: &str = "return sorted(items, key=lambda item: item[0])";
@@ -52,14 +54,22 @@ fn assemble(seed: u64, output: &Path) -> io::Result<()> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = env::args_os().skip(1);
-    let usage = "usage: synth-repair <u64 seed> <new output directory>";
-    let seed = args.next().ok_or(usage)?;
-    let output = PathBuf::from(args.next().ok_or(usage)?);
-    if args.next().is_some() {
-        return Err(usage.into());
+    let args: Vec<_> = env::args().skip(1).collect();
+    match args.as_slice() {
+        [command, output] if command == "replay" => replay::offline(Path::new(output))?,
+        [command, factory, output] if command == "factory-replay" => {
+            replay::factory(Path::new(factory), Path::new(output))?;
+        }
+        [seed, output] => assemble(seed.parse()?, Path::new(output))?,
+        _ => {
+            return Err(concat!(
+                "usage: synth-repair <seed> <new output directory> | ",
+                "replay <new output directory> | ",
+                "factory-replay <pinned Factory checkout> <new output directory>",
+            )
+            .into());
+        }
     }
-    assemble(seed.to_str().ok_or(usage)?.parse()?, &output)?;
     Ok(())
 }
 

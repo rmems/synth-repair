@@ -24,25 +24,24 @@ There is no training export in this pilot.
 
 ## Offline replay
 
-Run the following from the checkout. On Windows use
-`target/debug/synth-repair.exe` as the binary path.
+Run the following from the checkout with Python 3 installed.
 
 ```sh
 cargo test --locked
-cargo build --locked
-python3 tests/replay.py target/debug/synth-repair
+cargo run --locked -- replay pilot-replay
 cargo run --locked -- 42 pilot-output
 ```
 
 The replay runs seeds 42 and 43 twice each, checks byte equality across every
-generated file, and verifies both sets of outcomes. The output directory for
-`cargo run` must be new.
+generated file, and verifies both sets of outcomes. Use new output directories.
+The Rust command generates the cases itself and runs the bundled verifier with
+the system Python launcher (`py -3` on Windows, `python3` elsewhere).
 
 To replay the gate, use Python 3.15 on Linux or WSL and a clean, separate
 Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:
 
 ```sh
-python3.15 tests/factory_gate.py /path/to/pinned/factory pilot-output
+cargo run --locked -- factory-replay /path/to/pinned/factory gate-replay
 ```
 
 The adapter uses Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`

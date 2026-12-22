@@ -3,9 +3,7 @@
 import doctest
 import json
 import runpy
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 PROGRAM_ID = "synth-repair-priority-sort-v1"
@@ -57,10 +55,8 @@ def snapshot(directory):
     return {path.name: path.read_bytes() for path in directory.iterdir()}
 
 
-def replay_seed(binary, root, seed):
+def replay_seed(root, seed):
     first, second = root / f"{seed}-a", root / f"{seed}-b"
-    for output in (first, second):
-        subprocess.run([binary, str(seed), output], check=True)
     if snapshot(first) != snapshot(second):
         raise SystemExit(f"Seed {seed}: generated files differ across replays")
     manifest = read_manifest(first / "manifest.json", seed)
@@ -70,11 +66,10 @@ def replay_seed(binary, root, seed):
     print(f"seed {seed}: {actual}")
 
 
-def replay(binary, root):
+def replay(root):
     for seed in (42, 43):
-        replay_seed(binary, root, seed)
+        replay_seed(root, seed)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as directory:
-        replay(Path(sys.argv[1]).resolve(), Path(directory))
+    replay(Path(sys.argv[1]))

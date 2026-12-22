@@ -44,9 +44,9 @@ Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:
 cargo run --locked -- factory-replay /path/to/pinned/factory gate-replay
 ```
 
-The adapter archives the pinned commit in an isolated Git repository using
-only Factory's object database. It extracts that archive privately and uses
-Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`
+The adapter copies the pinned commit and its reachable objects into an isolated
+Git repository, disconnects the source, and verifies the copy with strict Git
+object checks. It extracts the archive privately and uses Factory's `pipelines/task_gate/{proposal,gate,harness,denylist}.py`
 and the actual `config/eval-exclusion/eval-denylist.json` from that checkout.
 The pinned gate replay for seed 42 returned `kept/mutant_failed_doctests` with
 one failure across two public examples. The gate verdict concerns the mutation

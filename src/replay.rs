@@ -91,7 +91,10 @@ fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     if !output.status.success() {
         return Err(io::Error::other(format!(
             "Cannot inspect Factory checkout: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            [output.stderr.as_slice(), output.stdout.as_slice()]
+                .map(|bytes| String::from_utf8_lossy(bytes))
+                .join("\n")
+                .trim()
         )));
     }
     Ok(output.stdout)
@@ -105,17 +108,29 @@ fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
         )));
     }
 
-    // Share object data only. The source repository's config, refs, index,
-    // worktree and local export attributes never participate in the archive.
-    let objects = factory_object_directory(checkout)?;
     let snapshot_repo = private_snapshot_repository()?;
-    git_checkout_output(snapshot_repo.path(), &["init", "--bare", "--template="])?;
-    let alternates = snapshot_repo.path().join("objects/info/alternates");
-    std::fs::write(alternates, objects)?;
+    copy_and_verify_objects(checkout, snapshot_repo.path())?;
     git_checkout_output(
         snapshot_repo.path(),
         &["archive", "--format=zip", FACTORY_REVISION],
     )
+}
+
+fn copy_and_verify_objects(checkout: &Path, snapshot: &Path) -> io::Result<()> {
+    git_checkout_output(snapshot, &["init", "--bare", "--template="])?;
+    let alternates = snapshot.join("objects/info/alternates");
+    std::fs::write(&alternates, factory_object_directory(checkout)?)?;
+    git_checkout_output(
+        snapshot,
+        &["update-ref", "refs/heads/replay", FACTORY_REVISION],
+    )?;
+    git_checkout_output(snapshot, &["repack", "-a", "-d"])?;
+    std::fs::remove_file(alternates)?;
+    git_checkout_output(
+        snapshot,
+        &["fsck", "--strict", "--no-dangling", FACTORY_REVISION],
+    )?;
+    Ok(())
 }
 
 fn factory_object_directory(checkout: &Path) -> io::Result<Vec<u8>> {

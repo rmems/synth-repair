@@ -47,29 +47,32 @@ def verdicts(path, variant):
 
 def read_manifest(path, seed):
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    if (
-        manifest.get("program_id") != PROGRAM_ID
-        or manifest.get("split") != "pilot_replay"
-        or manifest.get("seed") != seed
-    ):
+    identity = (manifest.get("program_id"), manifest.get("split"), manifest.get("seed"))
+    if identity != (PROGRAM_ID, "pilot_replay", seed):
         raise SystemExit(f"Seed {seed}: unexpected manifest identity: {manifest}")
     return manifest
 
 
+def snapshot(directory):
+    return {path.name: path.read_bytes() for path in directory.iterdir()}
+
+
+def replay_seed(binary, root, seed):
+    first, second = root / f"{seed}-a", root / f"{seed}-b"
+    for output in (first, second):
+        subprocess.run([binary, str(seed), output], check=True)
+    if snapshot(first) != snapshot(second):
+        raise SystemExit(f"Seed {seed}: generated files differ across replays")
+    manifest = read_manifest(first / "manifest.json", seed)
+    actual = {name: verdicts(first / f"{name}.py", name) for name in EXPECTED}
+    if (actual, manifest["expected"]) != (EXPECTED, EXPECTED):
+        raise SystemExit(f"Seed {seed}: unexpected verdicts {actual}; manifest: {manifest}")
+    print(f"seed {seed}: {actual}")
+
+
 def replay(binary, root):
-    for seed in ("42", "43"):
-        first, second = root / f"{seed}-a", root / f"{seed}-b"
-        for output in (first, second):
-            subprocess.run([binary, seed, output], check=True)
-        if {p.name: p.read_bytes() for p in first.iterdir()} != {
-            p.name: p.read_bytes() for p in second.iterdir()
-        }:
-            raise SystemExit(f"Seed {seed}: generated files differ across replays")
-        manifest = read_manifest(first / "manifest.json", int(seed))
-        actual = {name: verdicts(first / f"{name}.py", name) for name in EXPECTED}
-        if (actual, manifest["expected"]) != (EXPECTED, EXPECTED):
-            raise SystemExit(f"Seed {seed}: unexpected verdicts {actual}; manifest: {manifest}")
-        print(f"seed {seed}: {actual}")
+    for seed in (42, 43):
+        replay_seed(binary, root, seed)
 
 
 if __name__ == "__main__":

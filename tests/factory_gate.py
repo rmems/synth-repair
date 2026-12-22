@@ -26,10 +26,14 @@ def mutation_replacement(original, broken):
     if count != 1:
         raise SystemExit(f"Expected one stable sort statement, found {count}")
     prefix, suffix = original.split(STABLE, 1)
-    if not (broken.startswith(prefix) and broken.endswith(suffix)
-            and len(broken) >= len(prefix) + len(suffix)):
-        raise SystemExit("Broken fixture must change only the stable sort statement")
-    return broken[len(prefix) : len(broken) - len(suffix)]
+    start = len(prefix)
+    end = len(broken) - len(suffix)
+    error = "Broken fixture must change only the stable sort statement"
+    if end < start:
+        raise SystemExit(error)
+    if (broken[:start], broken[end:]) != (prefix, suffix):
+        raise SystemExit(error)
+    return broken[start:end]
 
 
 def check(factory, output):

@@ -1,8 +1,9 @@
-use std::env;
 use std::error::Error;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use clap::{Arg, ArgMatches, Command, value_parser};
 
 mod replay;
 
@@ -53,22 +54,51 @@ fn assemble(seed: u64, output: &Path) -> io::Result<()> {
     fs::write(output.join("manifest.json"), manifest)
 }
 
+fn path_arg(name: &'static str) -> Arg {
+    Arg::new(name)
+        .required(true)
+        .value_parser(value_parser!(PathBuf))
+}
+
+fn output_path(matches: &ArgMatches) -> &Path {
+    matches
+        .get_one::<PathBuf>("output")
+        .expect("required output")
+}
+
+fn cli() -> Command {
+    Command::new("synth-repair")
+        .subcommand_negates_reqs(true)
+        .args_conflicts_with_subcommands(true)
+        .arg(
+            Arg::new("seed")
+                .required(true)
+                .value_parser(value_parser!(u64)),
+        )
+        .arg(path_arg("output"))
+        .subcommand(Command::new("replay").arg(path_arg("output")))
+        .subcommand(
+            Command::new("factory-replay")
+                .arg(path_arg("factory"))
+                .arg(path_arg("output")),
+        )
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<_> = env::args().skip(1).collect();
-    match args.as_slice() {
-        [command, output] if command == "replay" => replay::offline(Path::new(output))?,
-        [command, factory, output] if command == "factory-replay" => {
-            replay::factory(Path::new(factory), Path::new(output))?;
+    let args = cli().get_matches();
+    match args.subcommand() {
+        Some(("replay", command)) => replay::offline(output_path(command))?,
+        Some(("factory-replay", command)) => {
+            let factory = command
+                .get_one::<PathBuf>("factory")
+                .expect("required checkout");
+            replay::factory(factory, output_path(command))?;
         }
-        [seed, output] => assemble(seed.parse()?, Path::new(output))?,
-        _ => {
-            return Err(concat!(
-                "usage: synth-repair <seed> <new output directory> | ",
-                "replay <new output directory> | ",
-                "factory-replay <pinned Factory checkout> <new output directory>",
-            )
-            .into());
+        None => {
+            let seed = args.get_one::<u64>("seed").expect("required seed");
+            assemble(*seed, output_path(&args))?;
         }
+        _ => unreachable!("known subcommands"),
     }
     Ok(())
 }
@@ -76,6 +106,34 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn cli_preserves_non_unicode_output_paths() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let output = OsString::from_vec(b"output-\xff".to_vec());
+        let args = cli()
+            .try_get_matches_from([
+                OsString::from("synth-repair"),
+                OsString::from("42"),
+                output.clone(),
+            ])
+            .unwrap();
+        assert_eq!(output_path(&args).as_os_str(), output);
+        let args = cli()
+            .try_get_matches_from([
+                OsString::from("synth-repair"),
+                OsString::from("replay"),
+                output.clone(),
+            ])
+            .unwrap();
+        assert_eq!(
+            output_path(args.subcommand_matches("replay").unwrap()).as_os_str(),
+            output
+        );
+    }
 
     #[test]
     fn both_seed_paths_change_one_sort_key() {

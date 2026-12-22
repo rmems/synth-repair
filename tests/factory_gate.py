@@ -9,7 +9,7 @@ FACTORY_REVISION = "db679c2785958aefe85ecf2042da043cf78a9253"
 STABLE = "return sorted(items, key=lambda item: item[0])"
 
 
-def check(factory, output):
+def verify_factory_checkout(factory):
     revision = subprocess.check_output(["git", "-C", factory, "rev-parse", "HEAD"], text=True)
     if revision.strip() != FACTORY_REVISION:
         raise SystemExit(f"Factory must be checked out at {FACTORY_REVISION}")
@@ -20,6 +20,20 @@ def check(factory, output):
     if status:
         raise SystemExit(f"Factory checkout must be clean:\n{status}")
 
+
+def mutation_replacement(original, broken):
+    count = original.count(STABLE)
+    if count != 1:
+        raise SystemExit(f"Expected one stable sort statement, found {count}")
+    prefix, suffix = original.split(STABLE, 1)
+    if not (broken.startswith(prefix) and broken.endswith(suffix)
+            and len(broken) >= len(prefix) + len(suffix)):
+        raise SystemExit("Broken fixture must change only the stable sort statement")
+    return broken[len(prefix) : len(broken) - len(suffix)]
+
+
+def check(factory, output):
+    verify_factory_checkout(factory)
     pipelines = factory / "pipelines"
     previous_path = sys.path[:]
     try:
@@ -35,14 +49,7 @@ def check(factory, output):
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     original = (output / "repaired.py").read_text(encoding="utf-8")
     broken = (output / "broken.py").read_text(encoding="utf-8")
-    count = original.count(STABLE)
-    if count != 1:
-        raise SystemExit(f"Expected one stable sort statement, found {count}")
-    prefix, suffix = original.split(STABLE, 1)
-    if not (broken.startswith(prefix) and broken.endswith(suffix)
-            and len(broken) >= len(prefix) + len(suffix)):
-        raise SystemExit("Broken fixture must change only the stable sort statement")
-    replacement = broken[len(prefix) : len(broken) - len(suffix)]
+    replacement = mutation_replacement(original, broken)
 
     program_id = manifest["program_id"]
     program = proposal.GateProgram(program_id, original, "sort_by_priority")

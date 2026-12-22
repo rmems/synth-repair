@@ -45,6 +45,17 @@ def verdicts(path, variant):
     return [public.failed == 0, all(outcomes.values())]
 
 
+def read_manifest(path, seed):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        manifest.get("program_id") != PROGRAM_ID
+        or manifest.get("split") != "pilot_replay"
+        or manifest.get("seed") != seed
+    ):
+        raise SystemExit(f"Seed {seed}: unexpected manifest identity: {manifest}")
+    return manifest
+
+
 def replay(binary, root):
     for seed in ("42", "43"):
         first, second = root / f"{seed}-a", root / f"{seed}-b"
@@ -54,15 +65,9 @@ def replay(binary, root):
             p.name: p.read_bytes() for p in second.iterdir()
         }:
             raise SystemExit(f"Seed {seed}: generated files differ across replays")
-        manifest = json.loads((first / "manifest.json").read_text(encoding="utf-8"))
-        if (
-            manifest.get("program_id") != PROGRAM_ID
-            or manifest.get("split") != "pilot_replay"
-            or manifest.get("seed") != int(seed)
-        ):
-            raise SystemExit(f"Seed {seed}: unexpected manifest identity: {manifest}")
+        manifest = read_manifest(first / "manifest.json", int(seed))
         actual = {name: verdicts(first / f"{name}.py", name) for name in EXPECTED}
-        if actual != EXPECTED or actual != manifest["expected"]:
+        if (actual, manifest["expected"]) != (EXPECTED, EXPECTED):
             raise SystemExit(f"Seed {seed}: unexpected verdicts {actual}; manifest: {manifest}")
         print(f"seed {seed}: {actual}")
 

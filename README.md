@@ -87,8 +87,10 @@ proposals across the two seeds.
 | Unverified | 2 | Unknown patch text was quarantined without execution. |
 
 The verifier matches recorded replacement source to exact trusted local variants
-before running the existing checks. Unknown text has a hash and an unverified
-verdict. A task digest mismatch is rejected before matching or scoring. The
+before running the existing checks. It executes repair functions only from the
+checkout. Generated files supply prompt text. Unknown text has a hash and an
+unverified verdict. Each recording carries its original task digest. The replay
+checks cross-seed rejection by submitting a full repair for the other seed. The
 evidence records public and independent outcomes separately. Hashes use UTF-8
 source with LF for text and compact, key-sorted JSON without a trailing newline
 for task and evidence objects. The input hash omits its own field, and the

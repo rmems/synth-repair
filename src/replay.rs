@@ -44,6 +44,18 @@ pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
 
 fn publish(source: &Path, output: &Path) -> io::Result<()> {
     std::fs::create_dir(output)?;
+    publish_contents(source, output).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Incomplete replay output at {}: {error}. Remove it or choose a new output directory.",
+                output.display()
+            ),
+        )
+    })
+}
+
+fn publish_contents(source: &Path, output: &Path) -> io::Result<()> {
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         publish_entry(&entry, output)?;
@@ -54,7 +66,8 @@ fn publish(source: &Path, output: &Path) -> io::Result<()> {
 fn publish_entry(entry: &std::fs::DirEntry, output: &Path) -> io::Result<()> {
     let destination = output.join(entry.file_name());
     if entry.file_type()?.is_dir() {
-        publish(&entry.path(), &destination)
+        std::fs::create_dir(&destination)?;
+        publish_contents(&entry.path(), &destination)
     } else {
         publish_file(&entry.path(), &destination)
     }
@@ -229,8 +242,17 @@ fn protected_temp_parent() -> io::Result<std::path::PathBuf> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::private_directory;
+    use super::{private_directory, publish};
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn publish_reports_incomplete_output() {
+        let directory = private_directory().unwrap();
+        let output = directory.path().join("output");
+        let error = publish(&directory.path().join("missing"), &output).unwrap_err();
+        assert!(output.is_dir());
+        assert!(error.to_string().contains("Incomplete replay output"));
+    }
 
     #[test]
     fn snapshot_repository_is_owner_only() {

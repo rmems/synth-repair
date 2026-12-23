@@ -63,4 +63,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="synth-factory-snapshot-") as directory:
         with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as snapshot:
             snapshot.extractall(directory)
-        check(Path(directory), Path(sys.argv[1]).resolve())
+        check(Path(directory).resolve(), Path(sys.argv[1]).resolve())

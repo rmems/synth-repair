@@ -100,7 +100,7 @@ fn git_checkout_output(checkout: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
+fn verify_factory_revision(checkout: &Path) -> io::Result<()> {
     let revision = git_checkout_output(checkout, &["rev-parse", "HEAD"])?;
     if String::from_utf8_lossy(&revision).trim() != FACTORY_REVISION {
         return Err(io::Error::other(format!(
@@ -108,6 +108,17 @@ fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
         )));
     }
 
+    let shallow = git_checkout_output(checkout, &["rev-parse", "--is-shallow-repository"])?;
+    if shallow != b"false\n" {
+        return Err(io::Error::other(
+            "Factory replay requires a full-history checkout",
+        ));
+    }
+    Ok(())
+}
+
+fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
+    verify_factory_revision(checkout)?;
     let snapshot_repo = private_snapshot_repository()?;
     copy_and_verify_objects(checkout, snapshot_repo.path())?;
     git_checkout_output(

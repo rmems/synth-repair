@@ -37,7 +37,7 @@ generated file, and verifies both sets of outcomes. Use new output directories.
 The Rust command generates the cases itself and runs the bundled verifier with
 the system Python launcher (`py -3` on Windows, `python3` elsewhere).
 
-To replay the gate, use Python 3.15 on Linux or WSL and a separate
+To replay the gate, use Python 3.15 on Linux or WSL and a separate full-history
 Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:
 
 ```sh

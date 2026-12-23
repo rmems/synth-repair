@@ -35,6 +35,8 @@ cargo run --locked -- 42 pilot-output
 The replay runs seeds 42 and 43 twice each, checks byte equality across every
 generated file, and verifies both sets of outcomes. Both replay commands verify
 artifacts in private staging before copying them to new output directories.
+On Unix, staging uses the system /tmp directory and requires it to be root-owned
+and sticky if shared.
 The Rust command generates the cases itself and runs the bundled verifier with
 the system Python launcher (`py -3` on Windows, `python3` elsewhere).
 

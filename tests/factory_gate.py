@@ -60,7 +60,8 @@ def check(factory, output):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="synth-factory-snapshot-") as directory:
+    output = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix="synth-factory-snapshot-", dir=output.parent) as directory:
         with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as snapshot:
             snapshot.extractall(directory)
-        check(Path(directory).resolve(), Path(sys.argv[1]).resolve())
+        check(Path(directory).resolve(), output)

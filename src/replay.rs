@@ -34,7 +34,7 @@ pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
     let artifacts = staging.path().join("artifacts");
     assemble(42, &artifacts)?;
     verify(
-        &mut Command::new("python3.15"),
+        Command::new("python3.15").env("TMPDIR", staging.path()),
         include_str!("../tests/factory_gate.py"),
         &artifacts,
         Some(&snapshot),
@@ -46,14 +46,18 @@ fn publish(source: &Path, output: &Path) -> io::Result<()> {
     std::fs::create_dir(output)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
-        let destination = output.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            publish(&entry.path(), &destination)?;
-        } else {
-            publish_file(&entry.path(), &destination)?;
-        }
+        publish_entry(&entry, output)?;
     }
     Ok(())
+}
+
+fn publish_entry(entry: &std::fs::DirEntry, output: &Path) -> io::Result<()> {
+    let destination = output.join(entry.file_name());
+    if entry.file_type()?.is_dir() {
+        publish(&entry.path(), &destination)
+    } else {
+        publish_file(&entry.path(), &destination)
+    }
 }
 
 fn publish_file(source: &Path, destination: &Path) -> io::Result<()> {
@@ -199,8 +203,28 @@ fn private_directory() -> io::Result<tempfile::TempDir> {
     {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
+        return builder.tempdir_in(protected_temp_parent()?);
     }
+    #[cfg(not(unix))]
     builder.tempdir()
+}
+
+#[cfg(unix)]
+fn protected_temp_parent() -> io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let parent = Path::new("/tmp").canonicalize()?;
+    let metadata = parent.metadata()?;
+    let mode = metadata.mode();
+    if !metadata.is_dir() || metadata.uid() != 0 {
+        return Err(io::Error::other(
+            "Replay requires a root-owned /tmp directory",
+        ));
+    }
+    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+        return Err(io::Error::other("Shared /tmp must have the sticky bit set"));
+    }
+    Ok(parent)
 }
 
 #[cfg(all(test, unix))]

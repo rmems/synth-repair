@@ -7,8 +7,9 @@ use crate::assemble;
 
 const FACTORY_REVISION: &str = "db679c2785958aefe85ecf2042da043cf78a9253";
 
-pub(super) fn offline(root: &Path) -> io::Result<()> {
-    std::fs::create_dir(root)?;
+pub(super) fn offline(output: &Path) -> io::Result<()> {
+    let staging = private_directory()?;
+    let root = staging.path();
     for seed in [42, 43] {
         for repeat in ['a', 'b'] {
             assemble(seed, &root.join(format!("{seed}-{repeat}")))?;
@@ -22,19 +23,47 @@ pub(super) fn offline(root: &Path) -> io::Result<()> {
     } else {
         Command::new("python3")
     };
-    verify(&mut python, include_str!("../tests/replay.py"), root, None)
+    verify(&mut python, include_str!("../tests/replay.py"), root, None)?;
+    publish(root, output)
 }
 
 pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
     let checkout = checkout.canonicalize()?;
     let snapshot = factory_snapshot(&checkout)?;
-    assemble(42, output)?;
+    let staging = private_directory()?;
+    let artifacts = staging.path().join("artifacts");
+    assemble(42, &artifacts)?;
     verify(
         &mut Command::new("python3.15"),
         include_str!("../tests/factory_gate.py"),
-        output,
+        &artifacts,
         Some(&snapshot),
-    )
+    )?;
+    publish(&artifacts, output)
+}
+
+fn publish(source: &Path, output: &Path) -> io::Result<()> {
+    std::fs::create_dir(output)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let destination = output.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            publish(&entry.path(), &destination)?;
+        } else {
+            publish_file(&entry.path(), &destination)?;
+        }
+    }
+    Ok(())
+}
+
+fn publish_file(source: &Path, destination: &Path) -> io::Result<()> {
+    let mut input = std::fs::File::open(source)?;
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)?;
+    io::copy(&mut input, &mut output)?;
+    Ok(())
 }
 
 fn verify(
@@ -119,7 +148,7 @@ fn verify_factory_revision(checkout: &Path) -> io::Result<()> {
 
 fn factory_snapshot(checkout: &Path) -> io::Result<Vec<u8>> {
     verify_factory_revision(checkout)?;
-    let snapshot_repo = private_snapshot_repository()?;
+    let snapshot_repo = private_directory()?;
     copy_and_verify_objects(checkout, snapshot_repo.path())?;
     git_checkout_output(
         snapshot_repo.path(),
@@ -163,9 +192,9 @@ fn factory_object_directory(checkout: &Path) -> io::Result<Vec<u8>> {
     Ok(objects)
 }
 
-fn private_snapshot_repository() -> io::Result<tempfile::TempDir> {
+fn private_directory() -> io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("synth-factory-git-");
+    builder.prefix("synth-repair-");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -176,12 +205,12 @@ fn private_snapshot_repository() -> io::Result<tempfile::TempDir> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::private_snapshot_repository;
+    use super::private_directory;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn snapshot_repository_is_owner_only() {
-        let directory = private_snapshot_repository().unwrap();
+        let directory = private_directory().unwrap();
         let mode = directory.path().metadata().unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0);
     }

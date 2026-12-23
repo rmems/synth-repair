@@ -63,6 +63,22 @@ def teacher_task(seed, broken):
     }
 
 
+def repair_outcomes(fixture):
+    # The caller resolves this path from the fixed checkout fixtures.
+    function = runpy.run_path(str(fixture))["sort_by_priority"]
+    public, independent = evaluate(function)
+    if public != {"attempted": 2, "failed": 0}:
+        reason = "public_examples_failed"
+    else:
+        reason = next((name for name, ok in independent.items() if not ok), "all_checks_passed")
+    return {
+        "verdict": "passing" if reason == "all_checks_passed" else "rejected",
+        "reason": reason,
+        "public": public,
+        "independent": independent,
+    }
+
+
 def score(task, submission, patches, verifier_hashes):
     submitted_digest = submission["input_sha256"]
     proposal = patches[submission["patch"]]
@@ -83,20 +99,7 @@ def score(task, submission, patches, verifier_hashes):
     elif proposal not in trusted:
         evidence.update(verdict="unverified", reason="unknown_patch_quarantined")
     else:
-        # Only source files from the trusted checkout reach run_path.
-        function = runpy.run_path(str(trusted[proposal]))["sort_by_priority"]
-        public, independent = evaluate(function)
-        passed = public == {"attempted": 2, "failed": 0} and all(independent.values())
-        if public != {"attempted": 2, "failed": 0}:
-            reason = "public_examples_failed"
-        else:
-            reason = next((name for name, ok in independent.items() if not ok), "all_checks_passed")
-        evidence.update(
-            verdict="passing" if passed else "rejected",
-            reason=reason,
-            public=public,
-            independent=independent,
-        )
+        evidence.update(repair_outcomes(trusted[proposal]))
     return {**evidence, "evidence_sha256": sha256(canonical(evidence))}
 
 

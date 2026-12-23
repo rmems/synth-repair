@@ -16,21 +16,19 @@ pub(super) fn offline(output: &Path) -> io::Result<()> {
         }
     }
 
-    let mut python = if cfg!(windows) {
-        let mut launcher = Command::new("py");
-        launcher.arg("-3");
-        launcher
-    } else {
-        Command::new("python3")
-    };
-    verify(&mut python, include_str!("../tests/replay.py"), root, None)?;
+    verify(
+        &mut Command::new("python3"),
+        include_str!("../tests/replay.py"),
+        root,
+        None,
+    )?;
     publish(root, output)
 }
 
 pub(super) fn factory(checkout: &Path, output: &Path) -> io::Result<()> {
+    let staging = private_directory()?;
     let checkout = checkout.canonicalize()?;
     let snapshot = factory_snapshot(&checkout)?;
-    let staging = private_directory()?;
     let artifacts = staging.path().join("artifacts");
     assemble(42, &artifacts)?;
     verify(
@@ -209,24 +207,38 @@ fn factory_object_directory(checkout: &Path) -> io::Result<Vec<u8>> {
     Ok(objects)
 }
 
+#[cfg(unix)]
 fn private_directory() -> io::Result<tempfile::TempDir> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("synth-repair-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o700));
-        return builder.tempdir_in(protected_temp_parent()?);
-    }
-    #[cfg(not(unix))]
-    builder.tempdir()
+    use std::os::unix::fs::PermissionsExt;
+
+    tempfile::Builder::new()
+        .prefix("synth-repair-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(protected_temp_parent()?)
+}
+
+#[cfg(not(unix))]
+fn private_directory() -> io::Result<tempfile::TempDir> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Replay requires protected Unix staging. On Windows, run replay in WSL.",
+    ))
 }
 
 #[cfg(unix)]
 fn protected_temp_parent() -> io::Result<std::path::PathBuf> {
+    let parent = Path::new("/tmp").canonicalize()?;
+    for ancestor in parent.ancestors().skip(1) {
+        verify_staging_ancestor(ancestor)?;
+    }
+    verify_staging_parent(&parent)?;
+    Ok(parent)
+}
+
+#[cfg(unix)]
+fn verify_staging_parent(parent: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
 
-    let parent = Path::new("/tmp").canonicalize()?;
     let metadata = parent.metadata()?;
     let mode = metadata.mode();
     if !metadata.is_dir() || metadata.uid() != 0 {
@@ -237,7 +249,21 @@ fn protected_temp_parent() -> io::Result<std::path::PathBuf> {
     if mode & 0o022 != 0 && mode & 0o1000 == 0 {
         return Err(io::Error::other("Shared /tmp must have the sticky bit set"));
     }
-    Ok(parent)
+    Ok(())
+}
+
+#[cfg(unix)]
+fn verify_staging_ancestor(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let metadata = path.metadata()?;
+    if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+        return Err(io::Error::other(format!(
+            "Replay requires protected /tmp ancestors: {}",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(all(test, unix))]

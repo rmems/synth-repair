@@ -24,7 +24,8 @@ There is no training export in this pilot.
 
 ## Offline replay
 
-Run the following from the checkout with Python 3 installed.
+Run replay from the checkout on Unix with Python 3 installed. On Windows, use
+WSL for replay. Native Windows still supports fixture generation and Cargo tests.
 
 ```sh
 cargo test --locked
@@ -35,10 +36,10 @@ cargo run --locked -- 42 pilot-output
 The replay runs seeds 42 and 43 twice each, checks byte equality across every
 generated file, and verifies both sets of outcomes. Both replay commands verify
 artifacts in private staging before copying them to new output directories.
-On Unix, staging uses the system /tmp directory and requires it to be root-owned
-and sticky if shared.
+Staging requires a root-owned /tmp directory, sticky if shared, with root-owned
+ancestors that other accounts cannot write to.
 The Rust command generates the cases itself and runs the bundled verifier with
-the system Python launcher (`py -3` on Windows, `python3` elsewhere).
+the system `python3` launcher.
 
 To replay the gate, use Python 3.15 on Linux or WSL and a separate full-history
 Factory checkout at `db679c2785958aefe85ecf2042da043cf78a9253`:

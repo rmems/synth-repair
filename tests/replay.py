@@ -21,26 +21,33 @@ INDEPENDENT = (
 EXPECTED = {"broken": [False, False], "partial": [True, False], "repaired": [True, True]}
 
 
-def verdicts(path, variant):
-    sort_by_priority = runpy.run_path(str(path))["sort_by_priority"]
-    test = doctest.DocTestFinder().find(sort_by_priority, globs={"sort_by_priority": sort_by_priority})[0]
+def evaluate(sort_by_priority):
+    test = doctest.DocTestFinder().find(
+        sort_by_priority, globs={"sort_by_priority": sort_by_priority}
+    )[0]
     public = doctest.DocTestRunner().run(test, out=lambda _: None)
-    expected_failures = int(variant == "broken")
-    if (public.attempted, public.failed) != (2, expected_failures):
-        raise SystemExit(
-            f"{path}: expected 2 public doctests and {expected_failures} failures, "
-            f"got {public.attempted} attempts and {public.failed} failures"
-        )
-
     outcomes = {
         name: sort_by_priority(iter(items)) == expected
         for name, items, expected in INDEPENDENT
     }
+    return {"attempted": public.attempted, "failed": public.failed}, outcomes
+
+
+def verdicts(path, variant):
+    sort_by_priority = runpy.run_path(str(path))["sort_by_priority"]
+    public, outcomes = evaluate(sort_by_priority)
+    expected_failures = int(variant == "broken")
+    if (public["attempted"], public["failed"]) != (2, expected_failures):
+        raise SystemExit(
+            f"{path}: expected 2 public doctests and {expected_failures} failures, "
+            f"got {public['attempted']} attempts and {public['failed']} failures"
+        )
+
     for name, passed in outcomes.items():
         expected_pass = name != "higher-priority ties" or variant == "repaired"
         if passed != expected_pass:
             raise SystemExit(f"{path}: {name} expected pass={expected_pass}, got {passed}")
-    return [public.failed == 0, all(outcomes.values())]
+    return [public["failed"] == 0, all(outcomes.values())]
 
 
 def read_manifest(path, seed):

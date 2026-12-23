@@ -56,6 +56,52 @@ The pinned gate replay for seed 42 returned `kept/mutant_failed_doctests` with
 one failure across two public examples. The gate verdict concerns the mutation
 proposal. The independent Python replay supplies repair evidence.
 
+## Offline teacher handoff
+
+Run from the repository root with Python 3 and the locked Cargo dependencies
+available locally. Use a new destination for each run.
+
+```sh
+python -B tests/repair_handoff.py pilot-output
+```
+
+The default example destination, `pilot-output/`, is Git-ignored. For a
+second run, use a fresh directory outside the checkout and compare SHA-256
+hashes for all three JSON files.
+
+Share only `teacher_tasks.json` with the teacher. It contains seeds 42 and 43
+from family `synth-repair-priority-sort-v1`, split `pilot_replay`, derived
+from fixture source revision `c01bbc6832a705214ff409d8828abca8009820cc`.
+Public examples contain calls only. Keep `verifier_evidence.json`,
+`dpo_candidate.json`, and the recording and verifier sources on the evaluation
+side of that boundary. Keep this family together and outside training and
+held-out benchmark splits.
+
+Two local runs produced byte-identical JSON. Each run scored eight simulated
+proposals across the two seeds.
+
+| Verdict | Count | Reason |
+| --- | ---: | --- |
+| Passing | 2 | Full repairs passed public and independent checks, including repeated names, ties, and empty input. |
+| Rejected | 4 | Two partial repairs passed the public examples but failed the second-priority tie check. Two proposals had mismatched task digests. |
+| Unverified | 2 | Unknown patch text was quarantined without execution. |
+
+The verifier matches recorded replacement source to exact trusted local variants
+before running the existing checks. Unknown text has a hash and an unverified
+verdict. A task digest mismatch is rejected before matching or scoring. The
+evidence records public and independent outcomes separately. Hashes use UTF-8
+source with LF for text and compact, key-sorted JSON without a trailing newline
+for task and evidence objects. The input hash omits its own field, and the
+evidence hash omits its own field.
+
+The single DPO candidate uses seed 42 and two simulated responses to the same
+prompt. The partial repair appears only on the rejected side. No SFT examples
+are produced. The shared Factory tool-world format uses episode messages,
+captured tool actions and observations, and a terminal replay predicate. This
+patch pair has replacement source and separate public and independent verdicts.
+It carries source, rights, family, split and evidence references for handoff.
+Teacher transport and admission remain separate.
+
 ## Source and rights
 
 `fixtures/priority_sort.py` is original to this pilot. The Factory revision

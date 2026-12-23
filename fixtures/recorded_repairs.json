@@ -1,0 +1,5 @@
+{
+  "full": "def sort_by_priority(items):\n    return sorted(items, key=lambda item: item[0])\n",
+  "partial": "def sort_by_priority(items):\n    items = list(items)\n    first_priority = min((item[0] for item in items), default=None)\n    return sorted(items, key=lambda item: (item[0], \"\" if item[0] == first_priority else item[1]))\n",
+  "unknown": "def sort_by_priority(items):\n    raise RuntimeError(\"unknown proposal was executed\")\n"
+}

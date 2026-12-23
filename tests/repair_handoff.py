@@ -31,6 +31,8 @@ def sha256(text):
 def implementation(path):
     source = path.read_text(encoding="utf-8")
     function = ast.parse(source).body[0]
+    if ast.get_docstring(function) is None:
+        raise ValueError(f"Expected a fixture docstring in {path}")
     docstring = function.body[0]
     lines = source.splitlines(keepends=True)
     return "".join(lines[: docstring.lineno - 1] + lines[docstring.end_lineno :])
@@ -40,6 +42,8 @@ def teacher_task(seed, broken):
     public_examples = doctest.DocTestParser().get_examples(
         ast.get_docstring(ast.parse(broken.read_text(encoding="utf-8")).body[0])
     )
+    if len(public_examples) != 2:
+        raise ValueError(f"Expected two public examples in {broken}")
     return {
         "task_id": f"{PROGRAM_ID}-{seed}",
         "seed": seed,
@@ -58,7 +62,8 @@ def teacher_task(seed, broken):
     }
 
 
-def score(task, submitted_digest, proposal, trusted, verifier_hashes):
+def score(task, submission, trusted, verifier_hashes):
+    submitted_digest, proposal = submission
     task_digest = sha256(canonical(task))
     evidence = {
         "task_id": task["task_id"],
@@ -92,60 +97,62 @@ def score(task, submitted_digest, proposal, trusted, verifier_hashes):
     return {**evidence, "evidence_sha256": sha256(canonical(evidence))}
 
 
+def verify_seed(seed, generated, recorded, verifier_hashes):
+    subprocess.run(
+        ["cargo", "run", "--quiet", "--offline", "--locked", "--", str(seed), str(generated)],
+        cwd=ROOT,
+        check=True,
+    )
+    task = teacher_task(seed, generated / "broken.py")
+    input_sha = sha256(canonical(task))
+    trusted = {
+        implementation(generated / name): generated / name
+        for name in ("broken.py", "partial.py", "repaired.py")
+    }
+    proposals = {
+        "full": ((input_sha, recorded["full"]), "passing", "all_checks_passed"),
+        "partial": ((input_sha, recorded["partial"]), "rejected", "higher-priority ties"),
+        "unknown": ((input_sha, recorded["unknown"]), "unverified", "unknown_patch_quarantined"),
+        "wrong_digest": (("0" * 64, recorded["full"]), "rejected", "task_digest_mismatch"),
+    }
+    results = {}
+    for label, (submission, verdict, reason) in proposals.items():
+        result = score(task, submission, trusted, verifier_hashes)
+        if (result["verdict"], result["reason"]) != (verdict, reason):
+            raise RuntimeError(f"Seed {seed}, {label}: unexpected evidence {result}")
+        results[label] = result
+    return {**task, "input_sha256": input_sha}, results
+
+
 def handoff(scratch):
     recorded = json.loads((ROOT / "fixtures/recorded_repairs.json").read_text(encoding="utf-8"))
     verifier_hashes = {
         name: sha256((ROOT / name).read_text(encoding="utf-8"))
         for name in ("tests/repair_handoff.py", "tests/replay.py")
     }
-    tasks, evidence = [], []
-    candidate = None
-    for seed in SEEDS:
-        generated = scratch / str(seed)
-        subprocess.run(
-            ["cargo", "run", "--quiet", "--offline", "--locked", "--", str(seed), str(generated)],
-            cwd=ROOT,
-            check=True,
-        )
-        broken = generated / "broken.py"
-        task = teacher_task(seed, broken)
-        input_sha = sha256(canonical(task))
-        tasks.append({**task, "input_sha256": input_sha})
-        trusted = {
-            implementation(generated / name): generated / name
-            for name in ("broken.py", "partial.py", "repaired.py")
-        }
-        proposals = (
-            ("full", input_sha, "passing", "all_checks_passed"),
-            ("partial", input_sha, "rejected", "higher-priority ties"),
-            ("unknown", input_sha, "unverified", "unknown_patch_quarantined"),
-            ("full", "0" * 64, "rejected", "task_digest_mismatch"),
-        )
-        results = []
-        for label, digest, verdict, reason in proposals:
-            result = score(task, digest, recorded[label], trusted, verifier_hashes)
-            if (result["verdict"], result["reason"]) != (verdict, reason):
-                raise RuntimeError(f"Seed {seed}, {label}: unexpected evidence {result}")
-            results.append(result)
-        evidence.extend(results)
-        if seed == SEEDS[0]:
-            candidate = {
-                **task,
-                "input_sha256": input_sha,
-                "source_repository": "rmems/synth-repair",
-                "source_revision": SOURCE_REVISION,
-                "rights_reference": RIGHTS,
-                "response_origin": "simulated",
-                "training_admission": "not_requested",
-                "chosen": recorded["full"],
-                "rejected": recorded["partial"],
-                "ranking_reason": (
-                    "Both repairs pass the public examples. The partial repair changes "
-                    "input order for equal-priority records in the second priority group."
-                ),
-                "chosen_evidence_sha256": results[0]["evidence_sha256"],
-                "rejected_evidence_sha256": results[1]["evidence_sha256"],
-            }
+    runs = {
+        seed: verify_seed(seed, scratch / str(seed), recorded, verifier_hashes)
+        for seed in SEEDS
+    }
+    tasks = [task for task, _ in runs.values()]
+    evidence = [result for _, results in runs.values() for result in results.values()]
+    candidate_task, candidate_results = runs[42]
+    candidate = {
+        **candidate_task,
+        "source_repository": "rmems/synth-repair",
+        "source_revision": SOURCE_REVISION,
+        "rights_reference": RIGHTS,
+        "response_origin": "simulated",
+        "training_admission": "not_requested",
+        "chosen": recorded["full"],
+        "rejected": recorded["partial"],
+        "ranking_reason": (
+            "Both repairs pass the public examples. The partial repair changes "
+            "input order for equal-priority records in the second priority group."
+        ),
+        "chosen_evidence_sha256": candidate_results["full"]["evidence_sha256"],
+        "rejected_evidence_sha256": candidate_results["partial"]["evidence_sha256"],
+    }
 
     counts = Counter(result["verdict"] for result in evidence)
     return {

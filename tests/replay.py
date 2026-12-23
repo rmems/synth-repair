@@ -22,9 +22,12 @@ EXPECTED = {"broken": [False, False], "partial": [True, False], "repaired": [Tru
 
 
 def evaluate(sort_by_priority):
-    test = doctest.DocTestFinder().find(
+    tests = doctest.DocTestFinder().find(
         sort_by_priority, globs={"sort_by_priority": sort_by_priority}
-    )[0]
+    )
+    if len(tests) != 1 or len(tests[0].examples) != 2:
+        raise ValueError("Expected one sort_by_priority doctest with two public examples")
+    test = tests[0]
     public = doctest.DocTestRunner().run(test, out=lambda _: None)
     outcomes = {
         name: sort_by_priority(iter(items)) == expected

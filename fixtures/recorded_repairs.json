@@ -1,0 +1,37 @@
+{
+  "patches": {
+    "full": "def sort_by_priority(items):\n    return sorted(items, key=lambda item: item[0])\n",
+    "partial": "def sort_by_priority(items):\n    items = list(items)\n    first_priority = min((item[0] for item in items), default=None)\n    return sorted(items, key=lambda item: (item[0], \"\" if item[0] == first_priority else item[1]))\n",
+    "unknown": "def sort_by_priority(items):\n    raise RuntimeError(\"unknown proposal was executed\")\n"
+  },
+  "submissions": {
+    "42": {
+      "full": {
+        "input_sha256": "7b20fa59cd1b328497e7ebf26e95622f7ed1d489903c8de0d947c477d6b3bbf3",
+        "patch": "full"
+      },
+      "partial": {
+        "input_sha256": "7b20fa59cd1b328497e7ebf26e95622f7ed1d489903c8de0d947c477d6b3bbf3",
+        "patch": "partial"
+      },
+      "unknown": {
+        "input_sha256": "7b20fa59cd1b328497e7ebf26e95622f7ed1d489903c8de0d947c477d6b3bbf3",
+        "patch": "unknown"
+      }
+    },
+    "43": {
+      "full": {
+        "input_sha256": "a1a0d9e8640aae31b3e12a7e9f1f75e35026be4bb1d0ce14e5dbc57f75521640",
+        "patch": "full"
+      },
+      "partial": {
+        "input_sha256": "a1a0d9e8640aae31b3e12a7e9f1f75e35026be4bb1d0ce14e5dbc57f75521640",
+        "patch": "partial"
+      },
+      "unknown": {
+        "input_sha256": "a1a0d9e8640aae31b3e12a7e9f1f75e35026be4bb1d0ce14e5dbc57f75521640",
+        "patch": "unknown"
+      }
+    }
+  }
+}

@@ -16,7 +16,7 @@ from replay import PROGRAM_ID, evaluate
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = (42, 43)
 SPLIT = "pilot_replay"
-SOURCE_REVISION = "c01bbc6832a705214ff409d8828abca8009820cc"
+SOURCE_REPOSITORY = "rmems/synth-repair"
 RIGHTS = "README.md#source-and-rights"
 TRUSTED_REPAIRS = ("fixtures/priority_sort.py", "fixtures/priority_sort_partial.py")
 
@@ -29,20 +29,24 @@ def sha256(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def implementation(path):
+def fixture_parts(path):
     source = path.read_text(encoding="utf-8")
-    function = ast.parse(source).body[0]
-    if ast.get_docstring(function) is None:
+    statements = ast.parse(source).body
+    if len(statements) != 1 or not isinstance(statements[0], ast.FunctionDef):
+        raise ValueError(f"Expected one fixture function in {path}")
+    function = statements[0]
+    docstring_text = ast.get_docstring(function)
+    if docstring_text is None:
         raise ValueError(f"Expected a fixture docstring in {path}")
     docstring = function.body[0]
     lines = source.splitlines(keepends=True)
-    return "".join(lines[: docstring.lineno - 1] + lines[docstring.end_lineno :])
+    implementation = "".join(lines[: docstring.lineno - 1] + lines[docstring.end_lineno :])
+    return implementation, docstring_text
 
 
 def teacher_task(seed, broken):
-    public_examples = doctest.DocTestParser().get_examples(
-        ast.get_docstring(ast.parse(broken.read_text(encoding="utf-8")).body[0])
-    )
+    implementation, docstring = fixture_parts(broken)
+    public_examples = doctest.DocTestParser().get_examples(docstring)
     if len(public_examples) != 2:
         raise ValueError(f"Expected two public examples in {broken}")
     return {
@@ -51,7 +55,7 @@ def teacher_task(seed, broken):
         "family": PROGRAM_ID,
         "split": SPLIT,
         "prompt": {
-            "implementation": implementation(broken),
+            "implementation": implementation,
             "requirement": (
                 "Repair sort_by_priority to return a list of (priority, name, payload) "
                 "tuples in ascending priority order, preserving input order for every "
@@ -82,7 +86,7 @@ def repair_outcomes(fixture):
 def score(task, submission, patches, verifier_hashes):
     submitted_digest = submission["input_sha256"]
     proposal = patches[submission["patch"]]
-    trusted = {implementation(ROOT / name): ROOT / name for name in TRUSTED_REPAIRS}
+    trusted = {fixture_parts(ROOT / name)[0]: ROOT / name for name in TRUSTED_REPAIRS}
     task_digest = sha256(canonical(task))
     evidence = {
         "task_id": task["task_id"],
@@ -133,7 +137,16 @@ def verify_seed(seed, generated, recorded, verifier_hashes):
 
 
 def handoff(scratch):
-    recorded = json.loads((ROOT / "fixtures/recorded_repairs.json").read_text(encoding="utf-8"))
+    recording_path = "fixtures/recorded_repairs.json"
+    recording_text = (ROOT / recording_path).read_text(encoding="utf-8")
+    recorded = json.loads(recording_text)
+    source_paths = (*TRUSTED_REPAIRS, "Cargo.toml", "Cargo.lock", "src/main.rs", "src/replay.rs")
+    source_hashes = {
+        name: sha256((ROOT / name).read_text(encoding="utf-8"))
+        for name in source_paths
+    }
+    source_hashes[recording_path] = sha256(recording_text)
+    provenance = {"source_repository": SOURCE_REPOSITORY, "source_file_sha256": source_hashes}
     verifier_hashes = {
         name: sha256((ROOT / name).read_text(encoding="utf-8"))
         for name in (*TRUSTED_REPAIRS, "tests/repair_handoff.py", "tests/replay.py")
@@ -145,15 +158,15 @@ def handoff(scratch):
     tasks = [task for task, _ in runs.values()]
     evidence = [result for _, results in runs.values() for result in results.values()]
     candidate_task, candidate_results = runs[42]
+    candidate_submissions = recorded["submissions"]["42"]
     candidate = {
         **candidate_task,
-        "source_repository": "rmems/synth-repair",
-        "source_revision": SOURCE_REVISION,
+        **provenance,
         "rights_reference": RIGHTS,
         "response_origin": "simulated",
         "training_admission": "not_requested",
-        "chosen": recorded["patches"]["full"],
-        "rejected": recorded["patches"]["partial"],
+        "chosen": recorded["patches"][candidate_submissions["full"]["patch"]],
+        "rejected": recorded["patches"][candidate_submissions["partial"]["patch"]],
         "ranking_reason": (
             "Both repairs pass the public examples. The partial repair changes "
             "input order for equal-priority records in the second priority group."
@@ -166,7 +179,7 @@ def handoff(scratch):
     return {
         "teacher_tasks.json": tasks,
         "verifier_evidence.json": {
-            "source_revision": SOURCE_REVISION,
+            **provenance,
             "rights_reference": RIGHTS,
             "family": PROGRAM_ID,
             "split": SPLIT,

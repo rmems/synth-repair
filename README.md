@@ -5,8 +5,7 @@ tracked in [Factory #499](https://github.com/rmems/synthetic-factory/issues/499)
 
 ## Stable priority sort pilot
 
-Rust generates three Python variants from one original fixture and writes a
-replay manifest. The seed chooses between two equivalent mutations that add a
+Rust emits the three Python variants and writes a replay manifest. The seed chooses between two equivalent mutations that add a
 name tie-breaker. The partial repair preserves ties only at the lowest numerical
 priority. The full repair preserves input order within every tie.
 
@@ -70,8 +69,7 @@ second run, use a fresh directory outside the checkout and compare SHA-256
 hashes for all three JSON files.
 
 Share only `teacher_tasks.json` with the teacher. It contains seeds 42 and 43
-from family `synth-repair-priority-sort-v1`, split `pilot_replay`, derived
-from fixture source revision `c01bbc6832a705214ff409d8828abca8009820cc`.
+from family `synth-repair-priority-sort-v1`, split `pilot_replay`.
 Public examples contain calls only. Keep `verifier_evidence.json`,
 `dpo_candidate.json`, and the recording and verifier sources on the evaluation
 side of that boundary. Keep this family together and outside training and
@@ -91,7 +89,9 @@ before running the existing checks. It executes repair functions only from the
 checkout. Generated files supply prompt text. Unknown text has a hash and an
 unverified verdict. Each recording carries its original task digest. The replay
 checks cross-seed rejection by submitting a full repair for the other seed. The
-evidence records public and independent outcomes separately. Hashes use UTF-8
+evidence records public and independent outcomes separately. The DPO candidate
+and verifier evidence identify `rmems/synth-repair` and include content hashes
+for the fixture sources, Cargo inputs, and recorded proposals. Hashes use UTF-8
 source with LF for text and compact, key-sorted JSON without a trailing newline
 for task and evidence objects. The input hash omits its own field, and the
 evidence hash omits its own field.
@@ -106,8 +106,9 @@ Teacher transport and admission remain separate.
 
 ## Source and rights
 
-`fixtures/priority_sort.py` is original to this pilot. The Factory revision
-above supplies only the replay code and exclusion input. No historical code
+`fixtures/priority_sort.py` is original to the pilot in synth-repair revision
+`c01bbc6832a705214ff409d8828abca8009820cc`. The separate Factory checkout
+supplies only the gate replay code and exclusion input. No historical code
 or catalog files were copied into this checkout. A permissive license for this
 producer repository has not been established. The pilot supplies no second
 licensed source for v2 and no basis for training or redistribution approval.

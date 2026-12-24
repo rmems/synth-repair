@@ -90,8 +90,10 @@ checkout. Generated files supply prompt text. Unknown text has a hash and an
 unverified verdict. Each recording carries its original task digest. The replay
 checks cross-seed rejection by submitting a full repair for the other seed. The
 evidence records public and independent outcomes separately. The DPO candidate
-and verifier evidence identify `rmems/synth-repair` and include content hashes
-for the fixture sources, Cargo inputs, and recorded proposals. Hashes use UTF-8
+and verifier evidence identify the pinned `rmems/synth-repair` source revision
+and include content hashes for the fixture sources, Cargo inputs, and recorded
+proposals. The handoff checks these inputs against the pinned revision's
+manifest before scoring. Hashes use UTF-8
 source with LF for text and compact, key-sorted JSON without a trailing newline
 for task and evidence objects. The input hash omits its own field, and the
 evidence hash omits its own field.

@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SEEDS = (42, 43)
 SPLIT = "pilot_replay"
 SOURCE_REPOSITORY = "rmems/synth-repair"
+SOURCE_REVISION = "c4db0900334df963d8847f09c62992aeadfed140"
+SOURCE_MANIFEST_SHA256 = "db6d13c9195d44e98ed0d588460a3366dd2424b1972ef31374a5176fe68dfced"
+RECORDINGS = "fixtures/recorded_repairs.json"
 RIGHTS = "README.md#source-and-rights"
 TRUSTED_REPAIRS = ("fixtures/priority_sort.py", "fixtures/priority_sort_partial.py")
 
@@ -136,17 +139,26 @@ def verify_seed(seed, generated, recorded, verifier_hashes):
     return {**task, "input_sha256": input_sha}, results
 
 
-def handoff(scratch):
-    recording_path = "fixtures/recorded_repairs.json"
-    recording_text = (ROOT / recording_path).read_text(encoding="utf-8")
-    recorded = json.loads(recording_text)
+def source_provenance(recording_text):
     source_paths = (*TRUSTED_REPAIRS, "Cargo.toml", "Cargo.lock", "src/main.rs", "src/replay.rs")
     source_hashes = {
         name: sha256((ROOT / name).read_text(encoding="utf-8"))
         for name in source_paths
     }
-    source_hashes[recording_path] = sha256(recording_text)
-    provenance = {"source_repository": SOURCE_REPOSITORY, "source_file_sha256": source_hashes}
+    source_hashes[RECORDINGS] = sha256(recording_text)
+    if sha256(canonical(source_hashes)) != SOURCE_MANIFEST_SHA256:
+        raise ValueError(f"Handoff inputs differ from pinned source revision {SOURCE_REVISION}")
+    return {
+        "source_repository": SOURCE_REPOSITORY,
+        "source_revision": SOURCE_REVISION,
+        "source_file_sha256": source_hashes,
+    }
+
+
+def handoff(scratch):
+    recording_text = (ROOT / RECORDINGS).read_text(encoding="utf-8")
+    recorded = json.loads(recording_text)
+    provenance = source_provenance(recording_text)
     verifier_hashes = {
         name: sha256((ROOT / name).read_text(encoding="utf-8"))
         for name in (*TRUSTED_REPAIRS, "tests/repair_handoff.py", "tests/replay.py")

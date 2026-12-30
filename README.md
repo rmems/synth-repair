@@ -58,15 +58,18 @@ proposal. The independent Python replay supplies repair evidence.
 ## Offline teacher handoff
 
 Run from the repository root with Python 3 and the locked Cargo dependencies
-available locally. Use a new destination for each run.
+available locally. Generate both seed directories before running the verifier.
 
 ```sh
-python -B tests/repair_handoff.py pilot-output
+mkdir pilot-output
+cargo run --offline --locked -- 42 pilot-output/42
+cargo run --offline --locked -- 43 pilot-output/43
+python -B tests/repair_handoff.py pilot-output pilot-output/handoff
 ```
 
 The default example destination, `pilot-output/`, is Git-ignored. For a
-second run, use a fresh directory outside the checkout and compare SHA-256
-hashes for all three JSON files.
+second verifier run, use the same seed directory and a new output directory.
+Compare SHA-256 hashes for all three JSON files.
 
 Share only `teacher_tasks.json` with the teacher. It contains seeds 42 and 43
 from family `synth-repair-priority-sort-v1`, split `pilot_replay`.

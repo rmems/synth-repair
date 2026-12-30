@@ -50,7 +50,18 @@ class RepairHandoffTests(unittest.TestCase):
             TemporaryDirectory() as scratch,
             patch.object(repair_handoff, "verify_seed", side_effect=reverse_results),
         ):
-            artifacts = repair_handoff.handoff(Path(scratch))
+            generated = Path(scratch)
+            original = (repair_handoff.ROOT / "fixtures/priority_sort.py").read_text(
+                encoding="utf-8",
+            )
+            for seed, key in ((42, "(item[0], item[1])"), (43, "item[:2]")):
+                path = generated / str(seed)
+                path.mkdir()
+                (path / "broken.py").write_text(
+                    original.replace("key=lambda item: item[0]", f"key=lambda item: {key}"),
+                    encoding="utf-8",
+                )
+            artifacts = repair_handoff.handoff(generated)
 
         candidate = artifacts["dpo_candidate.json"]
         evidence = {

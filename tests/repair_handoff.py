@@ -8,8 +8,6 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
-import subprocess
-from tempfile import TemporaryDirectory
 
 from replay import PROGRAM_ID, evaluate
 
@@ -111,11 +109,6 @@ def score(task, submission, patches, verifier_hashes):
 
 
 def verify_seed(seed, generated, recorded, verifier_hashes):
-    subprocess.run(
-        ["cargo", "run", "--quiet", "--offline", "--locked", "--", str(seed), str(generated)],
-        cwd=ROOT,
-        check=True,
-    )
     task = teacher_task(seed, generated / "broken.py")
     input_sha = sha256(canonical(task))
     submissions = recorded["submissions"][str(seed)]
@@ -155,7 +148,7 @@ def source_provenance(recording_text):
     }
 
 
-def handoff(scratch):
+def handoff(generated):
     recording_text = (ROOT / RECORDINGS).read_text(encoding="utf-8")
     recorded = json.loads(recording_text)
     provenance = source_provenance(recording_text)
@@ -164,7 +157,7 @@ def handoff(scratch):
         for name in (*TRUSTED_REPAIRS, "tests/repair_handoff.py", "tests/replay.py")
     }
     runs = {
-        seed: verify_seed(seed, scratch / str(seed), recorded, verifier_hashes)
+        seed: verify_seed(seed, generated / str(seed), recorded, verifier_hashes)
         for seed in SEEDS
     }
     tasks = [task for task, _ in runs.values()]
@@ -204,12 +197,13 @@ def handoff(scratch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("generated", type=Path, help="directory containing generated seeds 42 and 43")
     parser.add_argument("output", type=Path, help="new directory for local artifacts")
-    output = parser.parse_args().output
+    args = parser.parse_args()
+    output = args.output
     if output.exists():
         parser.error("output directory must be new")
-    with TemporaryDirectory() as scratch:
-        artifacts = handoff(Path(scratch))
+    artifacts = handoff(args.generated)
     output.mkdir()
     for filename, value in artifacts.items():
         (output / filename).write_bytes((canonical(value) + "\n").encode("utf-8"))

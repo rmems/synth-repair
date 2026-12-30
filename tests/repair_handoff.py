@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import runpy
 
-from replay import PROGRAM_ID, evaluate
+from replay import PROGRAM_ID, evaluate, read_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = (42, 43)
@@ -109,6 +109,7 @@ def score(task, submission, patches, verifier_hashes):
 
 
 def verify_seed(seed, generated, recorded, verifier_hashes):
+    read_manifest(generated / "manifest.json", seed)
     task = teacher_task(seed, generated / "broken.py")
     input_sha = sha256(canonical(task))
     submissions = recorded["submissions"][str(seed)]

@@ -1,6 +1,7 @@
 """Regression checks for the offline stable-sort handoff."""
 
 import hashlib
+import json
 from pathlib import Path
 import runpy
 from tempfile import TemporaryDirectory
@@ -11,7 +12,29 @@ import repair_handoff
 from replay import evaluate
 
 
+def write_manifest(directory, **overrides):
+    manifest = {"program_id": repair_handoff.PROGRAM_ID, "split": repair_handoff.SPLIT, "seed": 42}
+    manifest.update(overrides)
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
 class RepairHandoffTests(unittest.TestCase):
+    def test_verifier_rejects_mismatched_manifest_metadata(self):
+        with TemporaryDirectory() as scratch:
+            generated = Path(scratch)
+            for override in ({"program_id": "other"}, {"split": "other"}, {"seed": 44}):
+                with self.subTest(override=override):
+                    write_manifest(generated, **override)
+                    with self.assertRaisesRegex(SystemExit, "unexpected manifest identity"):
+                        repair_handoff.verify_seed(42, generated, {}, {})
+
+    def test_verifier_requires_manifest_before_reading_prompt(self):
+        with TemporaryDirectory() as scratch:
+            generated = Path(scratch)
+            with self.assertRaises(FileNotFoundError) as error:
+                repair_handoff.verify_seed(42, generated, {}, {})
+            self.assertEqual(Path(error.exception.filename), generated / "manifest.json")
+
     def test_prompt_reports_missing_docstring(self):
         with TemporaryDirectory() as scratch:
             fixture = Path(scratch) / "missing_docstring.py"
@@ -57,6 +80,7 @@ class RepairHandoffTests(unittest.TestCase):
             for seed, key in ((42, "(item[0], item[1])"), (43, "item[:2]")):
                 path = generated / str(seed)
                 path.mkdir()
+                write_manifest(path, seed=seed)
                 (path / "broken.py").write_text(
                     original.replace("key=lambda item: item[0]", f"key=lambda item: {key}"),
                     encoding="utf-8",

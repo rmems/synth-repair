@@ -11,12 +11,7 @@ const ORIGINAL: &str = include_str!("../fixtures/priority_sort.py");
 const STABLE: &str = "return sorted(items, key=lambda item: item[0])";
 const PROGRAM_ID: &str = "synth-repair-priority-sort-v1";
 const SPLIT: &str = "pilot_replay";
-const PARTIAL: &str = concat!(
-    "items = list(items)\n    ",
-    "first_priority = min((item[0] for item in items), default=None)\n",
-    "    return sorted(items, key=lambda item: ",
-    "(item[0], \"\" if item[0] == first_priority else item[1]))",
-);
+const PARTIAL: &str = include_str!("../fixtures/priority_sort_partial.py");
 
 fn broken_edit(seed: u64) -> &'static str {
     if seed % 2 == 0 {
@@ -35,10 +30,9 @@ fn assemble(seed: u64, output: &Path) -> io::Result<()> {
     // A new directory avoids mixing evidence from different runs.
     fs::create_dir(output)?;
     let broken = edit(broken_edit(seed));
-    let partial = edit(PARTIAL);
     for (name, source) in [
         ("broken.py", broken.as_str()),
-        ("partial.py", partial.as_str()),
+        ("partial.py", PARTIAL),
         ("repaired.py", ORIGINAL),
     ] {
         fs::write(output.join(name), source)?;
